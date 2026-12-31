@@ -68,3 +68,17 @@ class DesktopTest(unittest.TestCase):
             self.app.record(1,Event(),Event(),self.d.messages,60)
         self.assertEqual(stream.read.call_count,1200)
         self.assertIn((1,'elapsed',60),list(self.d.messages.queue))
+
+    def test_icon_refresh(self):
+        d=self.d
+        d.icon, d.owns_icon, d.hwnd=10, False, 42
+        d.load_icon=MagicMock(side_effect=[(11,True),(12,True),(13,False)])
+        with patch.object(self.app,'gui') as g:
+            d.refresh_icon('mic')
+            self.assertEqual(d.icon,11)
+            g.DestroyIcon.assert_not_called()
+            d.refresh_icon('wave')
+            g.DestroyIcon.assert_called_once_with(11)
+            d.refresh_icon('quorra')
+            self.assertEqual(d.icon,12)
+            self.assertEqual(g.Shell_NotifyIcon.call_count,2)

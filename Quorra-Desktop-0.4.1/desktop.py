@@ -128,11 +128,39 @@ class Desktop:
         gui.SendMessage(self.panel, con.WM_SETFONT, self.font, 1)
         self.restart = gui.RegisterWindowMessage('TaskbarCreated')
         self.registered = []
-        self.icon = gui.LoadIcon(0, con.IDI_INFORMATION)
+        self.icon, self.owns_icon = self.load_icon(self.options.icon)
+
+    @staticmethod
+    def load_icon(name):
+        path = Path(__file__).resolve().parent / 'icons' / (name + '.ico')
+        try:
+            size = api.GetSystemMetrics(49) or 16  # SM_CXSMICON
+            handle = gui.LoadImage(0, str(path), 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+            if handle:
+                return handle, True
+        except (gui.error, OSError):
+            pass
+        return gui.LoadIcon(0, con.IDI_INFORMATION), False
+
+    def refresh_icon(self, name):
+        new, owned = self.load_icon(name)
+        if not owned:
+            self.show('アイコンを読み込めません。icons フォルダをご確認ください。', 5)
+            return
+        try:
+            gui.Shell_NotifyIcon(gui.NIM_MODIFY, (self.hwnd, 0, gui.NIF_ICON, 0, new, ''))
+        except gui.error:
+            gui.DestroyIcon(new)
+            self.show('アイコンの更新に失敗しました。Quorra を再起動してください。', 5)
+            return
+        old, was_owned = self.icon, self.owns_icon
+        self.icon, self.owns_icon = new, owned
+        if was_owned:
+            gui.DestroyIcon(old)
 
     def tray(self):
         gui.Shell_NotifyIcon(gui.NIM_ADD, (self.hwnd, 0, gui.NIF_ICON | gui.NIF_MESSAGE | gui.NIF_TIP,
-            TRAY, self.icon, 'Quorra 0.4 | 右クリックで設定・終了'))
+            TRAY, self.icon, 'Quorra 0.4.1 | 右クリックで設定・終了'))
 
     def handle(self, hwnd, msg, wp, lp):
         if msg == HOTKEY:
@@ -143,7 +171,7 @@ class Desktop:
             menu = gui.CreatePopupMenu()
             try:
                 opts = self.options
-                gui.AppendMenu(menu, con.MF_GRAYED, 0, f'Quorra 0.4   |   録音上限 {opts.record_seconds} 秒')
+                gui.AppendMenu(menu, con.MF_GRAYED, 0, f'Quorra 0.4.1   |   録音上限 {opts.record_seconds} 秒')
                 gui.AppendMenu(menu, con.MF_GRAYED, 0, 'モデル  ·  '+opts.idle_label)
                 gui.AppendMenu(menu, con.MF_SEPARATOR, 0, '')
                 busy = self.busy()
@@ -205,7 +233,7 @@ class Desktop:
         left,top,right,bottom = area
         width = min(680, right-left-32)
         height = min(bottom-top-36, 108 + 29 * (len(message)//max(1,width//20)))
-        gui.SetWindowText(self.panel, '  Quorra     /     VOICE   0.4\r\n\r\n  ' + message)
+        gui.SetWindowText(self.panel, '  Quorra     /     VOICE   0.4.1\r\n\r\n  ' + message)
         gui.SetWindowPos(self.panel, con.HWND_TOPMOST, (left+right-width)//2, top+20,
                          width,height,con.SWP_NOACTIVATE | con.SWP_SHOWWINDOW)
         gui.InvalidateRect(self.panel, None, True)
@@ -258,7 +286,10 @@ class Desktop:
             self.last_use = now
         if self.settings_window is not None and self.settings_window.poll() is not None:
             self.settings_window = None
-            self.options = load(location())
+            updated = load(location())
+            if updated.icon != self.options.icon or not self.owns_icon:
+                self.refresh_icon(updated.icon)
+            self.options = updated
         if self.worker is None and model.cache_info().currsize and self.options.due(self.last_use, now):
             self.release_model()
         if self.hide_at and now >= self.hide_at:
@@ -325,6 +356,8 @@ class Desktop:
                 gui.Shell_NotifyIcon(gui.NIM_DELETE, (self.hwnd,0))
             except gui.error:
                 pass
+            if self.owns_icon:
+                gui.DestroyIcon(self.icon)
             gui.DestroyWindow(self.panel)
             if self.font:
                 gui.DeleteObject(self.font)

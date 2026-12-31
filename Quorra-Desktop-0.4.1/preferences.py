@@ -5,13 +5,19 @@ import tempfile
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
+ICONS = {'quorra':'Q Voice', 'mic':'Mic', 'wave':'Wave'}
+
 @dataclass(frozen=True)
 class Settings:
     record_seconds: int = 30
     idle_minutes: int = 5
     preview_seconds: int = 45
 
+    icon: str = 'quorra'
+
     def __post_init__(self):
+        if self.icon not in ICONS:
+            raise ValueError('Unknown icon')
         for value, low, high, label in (
             (self.record_seconds, 10, 600, '録音上限（秒）'),
             (self.idle_minutes, -1, 120, 'モデルの保持時間（分）'),
@@ -72,27 +78,41 @@ def dialog():
     def toggle(*_):
         minutes.configure(state='normal' if mode.get()==modes[0] else 'disabled')
     select.bind('<<ComboboxSelected>>',toggle)
+    icon = tk.StringVar()
+    ttk.Separator(outer).grid(row=6,column=0,columnspan=3,sticky='ew',pady=10)
+    ttk.Label(outer,text='タスクトレイのアイコン').grid(row=7,column=0,columnspan=3,sticky='w')
+    choices=ttk.Frame(outer)
+    choices.grid(row=8,column=0,columnspan=3,sticky='w',pady=10)
+    for name,label in ICONS.items():
+        button=ttk.Radiobutton(choices, text=label, value=name, variable=icon)
+        try:
+            button.preview=tk.PhotoImage(file=str(Path(__file__).parent/'icons'/(name+'.png')))
+            button.configure(image=button.preview,compound='left')
+        except tk.TclError:
+            pass
+        button.pack(side='left',padx=(0,24))
     def fill(cfg):
+        icon.set(cfg.icon)
         record.set(str(cfg.record_seconds))
         preview.set(str(cfg.preview_seconds))
         idle.set(str(cfg.idle_minutes if cfg.idle_minutes>0 else 5))
         select.current({0:1,-1:2}.get(cfg.idle_minutes,0))
         toggle()
     fill(load(location()))
-    ttk.Label(outer,text='解放後は次の変換時にモデルを読み直します。\n保存した設定は次の録音から反映します。',foreground='#48566a').grid(row=6,column=0,columnspan=3,sticky='w',pady=12)
+    ttk.Label(outer,text='解放後は次の変換時にモデルを読み直します。\nアイコンは保存後、すぐに切り替わります。',foreground='#48566a').grid(row=9,column=0,columnspan=3,sticky='w',pady=12)
     def apply():
         try:
             choice=select.current()
             delay=int(idle.get()) if choice==0 else (0 if choice==1 else -1)
             if choice==0 and not 1<=delay<=120:
                 raise ValueError('解放までの時間は1～120分で指定してください。')
-            save(location(), Settings(int(record.get()),delay,int(preview.get())))
+            save(location(), Settings(int(record.get()),delay,int(preview.get()),icon.get()))
         except (ValueError,OSError) as exc:
             messagebox.showerror('保存できません',str(exc),parent=win)
             return
         win.destroy()
     buttons=ttk.Frame(outer)
-    buttons.grid(row=7,column=0,columnspan=3,sticky='ew',pady=(8,0))
+    buttons.grid(row=10,column=0,columnspan=3,sticky='ew',pady=(8,0))
     ttk.Button(buttons,text='初期値に戻す',command=lambda:fill(Settings())).pack(side='left')
     ttk.Button(buttons,text='保存',command=apply).pack(side='right')
     ttk.Button(buttons,text='キャンセル',command=win.destroy).pack(side='right',padx=8)

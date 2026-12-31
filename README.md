@@ -2,6 +2,12 @@
 
 Windows の端末で、話した内容を確認してから送り、出力を音声で聞くための試作です。
 
+## [Quorra Desktop v0.4.1 試験版](Quorra-Desktop-0.4.1/)
+
+![Q Voice](Quorra-Desktop-0.4.1/icons/quorra.png) ![Mic](Quorra-Desktop-0.4.1/icons/mic.png) ![Wave](Quorra-Desktop-0.4.1/icons/wave.png)
+
+旧版を終了し、`Quorra-Desktop-0.4.1/start.cmd` を実行します。トレイの「設定…」でアイコンを選べます。時間設定は引き継ぎます。Windows 実機での切り替えは未検証です。
+
 ## [Quorra Desktop v0.4 試験版](Quorra-Desktop-0.4/)
 
 旧版を終了し、`Quorra-Desktop-0.4/start.cmd` を実行します。通知領域の Quorra アイコンから「設定…」「モデルを今すぐ解放」「Quorra を終了」を選べます。録音上限（10～600秒）、プレビュー時間、モデルの保持時間を保存できます。Windows 実機未検証です。[設定と使い方](Quorra-Desktop-0.4/README.md)
