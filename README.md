@@ -2,6 +2,10 @@
 
 Windows の端末で、話した内容を確認してから送り、出力を音声で聞くための試作です。
 
+## [Quorra Desktop v0.4 試験版](Quorra-Desktop-0.4/)
+
+旧版を終了し、`Quorra-Desktop-0.4/start.cmd` を実行します。通知領域の Quorra アイコンから「設定…」「モデルを今すぐ解放」「Quorra を終了」を選べます。録音上限（10～600秒）、プレビュー時間、モデルの保持時間を保存できます。Windows 実機未検証です。[設定と使い方](Quorra-Desktop-0.4/README.md)
+
 ## [Quorra Desktop v0.3 試験版](Quorra-Desktop-0.3/)
 
 Windows の他のアプリへ音声で入力する試験版です。展開後に `Quorra-Desktop-0.3/start.cmd` を実行し、メモ帳でお試しください。Ctrl + Alt + F8 で録音開始、再度押して停止、プレビューを確認してもう一度押すと文章を入力します。Ctrl + Alt + F9 で取消。Enter は送信しません。Windows での実動作は未検証です。[制約とテスト手順](Quorra-Desktop-0.3/README.md)
