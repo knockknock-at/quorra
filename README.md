@@ -2,6 +2,10 @@
 
 Windows の端末で、話した内容を確認してから送り、出力を音声で聞くための試作です。
 
+## [Quorra Desktop v0.3 試験版](Quorra-Desktop-0.3/)
+
+Windows の他のアプリへ音声で入力する試験版です。展開後に `Quorra-Desktop-0.3/start.cmd` を実行し、メモ帳でお試しください。Ctrl + Alt + F8 で録音開始、再度押して停止、プレビューを確認してもう一度押すと文章を入力します。Ctrl + Alt + F9 で取消。Enter は送信しません。Windows での実動作は未検証です。[制約とテスト手順](Quorra-Desktop-0.3/README.md)
+
 ## [VoiceCLI v0.2.1 試験版](Quorra-VoiceCLI-0.2.1/)
 
 v0.2.1 は仮想環境とモデルを `%LOCALAPPDATA%\Quorra\VoiceCLI-021` に保存します。起動時に pip の読み込みを確認し、失敗した場合は別の仮想環境を作ります。[旧版 v0.2](Quorra-VoiceCLI-0.2/) の `.venv` は削除不要です。
