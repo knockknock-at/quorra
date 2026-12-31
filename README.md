@@ -2,16 +2,18 @@
 
 Windows の端末で、話した内容を確認してから送り、出力を音声で聞くための試作です。
 
-## [VoiceCLI v0.2 試験版](Quorra-VoiceCLI-0.2/)
+## [VoiceCLI v0.2.1 試験版](Quorra-VoiceCLI-0.2.1/)
+
+v0.2.1 は仮想環境とモデルを `%LOCALAPPDATA%\Quorra\VoiceCLI-021` に保存します。起動時に pip の読み込みを確認し、失敗した場合は別の仮想環境を作ります。[旧版 v0.2](Quorra-VoiceCLI-0.2/) の `.venv` は削除不要です。
 
 Windows x64、Python 3.11 / 3.12 と py ランチャー、マイクが必要です。Windows 実機での動作・認識精度は未検証です。
 
-1. ZIP を展開し、Quorra-VoiceCLI-0.2 内の `test.cmd` を実行します。初回は依存ライブラリと多言語 small モデルをダウンロードします。認識は CPU でローカル実行します。
+1. ZIP を展開し、Quorra-VoiceCLI-0.2.1 内の `test.cmd` を実行します。初回は依存ライブラリと多言語 small モデルをダウンロードします。認識は CPU でローカル実行します。
 2. F8 を押し、REC 表示後に話して、もう一度 F8 を押します。テストでは結果を表示するだけです。待機中の F10 で終了します。
 3. `compare.cmd` では base も取得し、同じ音声の認識結果と処理時間を比較できます。
 4. 端末に送信する場合は同フォルダーで `.\voice.cmd cmd` または `.\voice.cmd powershell.exe` を起動します。認識後の Enter は実行、Esc は取消です。機密情報や危険なコマンドには使用しないでください。
 
-送信先は VoiceCLI から起動した端末プログラムに限ります。別ウィンドウやブラウザなどへの直接入力は未対応です。旧版の PATH 設定は変更しません。[詳細手順](Quorra-VoiceCLI-0.2/README.txt)
+送信先は VoiceCLI から起動した端末プログラムに限ります。別ウィンドウやブラウザなどへの直接入力は未対応です。旧版の PATH 設定は変更しません。[詳細手順](Quorra-VoiceCLI-0.2.1/README.txt)
 
 ![Quorraの機能と製品の関係図](docs/quorra-map.svg)
 
