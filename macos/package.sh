@@ -12,6 +12,10 @@ for n in 16 32 128 256 512; do
   sips -z "$((2*n))" "$((2*n))" icons/quorra.png --out "$work/Q.iconset/icon_${n}x${n}@2x.png" >/dev/null
 done
 iconutil -c icns "$work/Q.iconset" -o "$app/Contents/Resources/Quorra.icns"
+plutil -lint Info.plist
+grep -Fq '"holdToTalk":true, "review":false, "autoPaste":true' Quorra.swift
+grep -Fq 'press.selectItem(at:(defaults || holdMode) ? 1 : 0)' Quorra.swift
+grep -Fq 'flow.selectItem(at:defaults ? 2' Quorra.swift
 clang test_paste.c -o "$work/test"
 "$work/test"
 xcrun clang -target arm64-apple-macos13.0 -c Shortcuts.c -o "$work/Shortcuts.o"
