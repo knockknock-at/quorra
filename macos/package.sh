@@ -31,8 +31,8 @@ esac
 codesign --verify --strict "$app"
 pkgbuild --analyze --root "$work/root" "$work/list.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$work/list.plist"
-pkgbuild --scripts scripts --root "$work/root" --component-plist "$work/list.plist" --identifier at.knockknock.quorra.prototype.pkg --version 0.7.1 --install-location / "$work/components/Quorra.pkg"
-out=dist/Quorra-Mac-0.7.1.pkg
+pkgbuild --scripts scripts --root "$work/root" --component-plist "$work/list.plist" --identifier at.knockknock.quorra.prototype.pkg --version 0.7.2 --install-location / "$work/components/Quorra.pkg"
+out=dist/Quorra-Mac-0.7.2.pkg
 productbuild --resources resources --distribution Distribution.xml --package-path "$work/components" "$work/test.pkg"
 if [[ "${1:-test}" == release ]]; then
   productsign --sign "$PKG_IDENTITY" --timestamp "$work/test.pkg" "$work/signed.pkg"
@@ -41,7 +41,7 @@ if [[ "${1:-test}" == release ]]; then
   xcrun stapler staple "$work/signed.pkg"
   xcrun stapler validate "$work/signed.pkg"
   spctl --assess --type install -v "$work/signed.pkg"
-  out=dist/Quorra-Mac-0.7.1-release.pkg
+  out=dist/Quorra-Mac-0.7.2-release.pkg
   mv "$work/signed.pkg" "$out"
 else
   mv "$work/test.pkg" "$out"

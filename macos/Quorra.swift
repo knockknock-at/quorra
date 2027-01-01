@@ -111,6 +111,9 @@ final class App: NSObject, NSApplicationDelegate {
         _ = status.button?.sendAction(on:[.leftMouseUp,.rightMouseUp])
         refresh()
         installKeys()
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(frontChanged(_:)),
+            name:NSWorkspace.didActivateApplicationNotification,object:nil)
+        prepareFrontBrowser()
         if !prefs.bool(forKey:"guided07") || AVCaptureDevice.authorizationStatus(for:.audio) != .authorized || SFSpeechRecognizer.authorizationStatus() != .authorized || (paste && !AXIsProcessTrusted()) {
             DispatchQueue.main.async { self.setupGuide() }
         }
@@ -205,7 +208,7 @@ final class App: NSObject, NSApplicationDelegate {
         status.button?.image = image
         status.button?.imagePosition = .imageLeading
         status.button?.title = (image == nil ? "Q " : " ") + state
-        status.button?.toolTip = "Quorra 0.7.1　クリックで録音・停止 ／ 右クリックで設定"
+        status.button?.toolTip = "Quorra 0.7.2　クリックで録音・停止 ／ 右クリックで設定"
     }
 
     @objc func statusClick(_ button:NSStatusBarButton) {
@@ -400,8 +403,41 @@ final class App: NSObject, NSApplicationDelegate {
         let id = app.bundleIdentifier ?? ""
         return id == "com.google.Chrome" || id.hasPrefix("com.google.Chrome.")
     }
+    // Warm up Chrome's accessibility tree before the first hotkey.
+    // Do not cache editor references or read user text in the background.
+    private var activationSerial = 0
+    private var chromeWarmup = "未実施"
+    private var preparedChrome: NSRunningApplication?
+    @objc private func frontChanged(_ event:Notification) {
+        prepareFrontBrowser()
+    }
+    private func prepareFrontBrowser() {
+        activationSerial += 1
+        let ticket = activationSerial
+        guard paste, AXIsProcessTrusted(),
+              let app = NSWorkspace.shared.frontmostApplication, isChrome(app) else { return }
+        if let previous = preparedChrome, !previous.isTerminated, previous.processIdentifier == app.processIdentifier { return }
+        chromeWarmup = "準備中"
+        for delay in [0.0,0.35,1.2,2.5] {
+            DispatchQueue.main.asyncAfter(deadline:.now()+delay) { [weak self] in
+                guard let self = self, self.activationSerial == ticket,
+                      !app.isTerminated, self.paste, AXIsProcessTrusted(),
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
+                if let ready = self.preparedChrome, !ready.isTerminated, ready.processIdentifier == app.processIdentifier { return }
+                let ax = AXUIElementCreateApplication(app.processIdentifier)
+                AXUIElementSetMessagingTimeout(ax,0.10)
+                let rc = AXUIElementSetAttributeValue(ax,"AXEnhancedUserInterface" as CFString,kCFBooleanTrue)
+                let hasWindow = self.element(ax,kAXFocusedWindowAttribute) != nil
+                let hasFocus = self.element(ax,kAXFocusedUIElementAttribute) != nil
+                self.chromeWarmup = "AX " + String(rc.rawValue) + (hasFocus ? "・フォーカスあり" : "・準備待ち")
+                if rc == .success && hasWindow && hasFocus {
+                    self.preparedChrome = app
+                }
+            }
+        }
+    }
     func captureFocus() {
-        browserReport = "対象外"
+        browserReport = target.map { isChrome($0) ? "Chrome " + chromeWarmup : "対象外" } ?? "対象なし"
         inputField = focusedField(target)
         guard inputField == nil, paste, AXIsProcessTrusted(), let app = target,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
@@ -409,26 +445,42 @@ final class App: NSObject, NSApplicationDelegate {
         let ax = AXUIElementCreateApplication(app.processIdentifier)
         if isChrome(app) {
             let result = AXUIElementSetAttributeValue(ax,"AXEnhancedUserInterface" as CFString,kCFBooleanTrue)
-            browserReport = "Chrome AX " + String(result.rawValue)
+            browserReport += " / 再要求 " + String(result.rawValue)
         } else if ["com.microsoft.edgemac","com.brave.Browser","company.thebrowser.Browser"].contains(app.bundleIdentifier ?? "") || app.bundleURL.map({ FileManager.default.fileExists(atPath:$0.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) }) == true {
             _ = AXUIElementSetAttributeValue(ax,"AXManualAccessibility" as CFString,kCFBooleanTrue)
         }
-        let win = attr(ax,kAXFocusedWindowAttribute)
+        let win = element(ax,kAXFocusedWindowAttribute)
+        let extended = isChrome(app) && win != nil
+        let activation = activationSerial
+        let initialFocus = element(ax,kAXFocusedUIElementAttribute)
+        let initialRole = initialFocus.flatMap { attr($0,kAXRoleAttribute) as? String }
+        let delayLimit = extended ? 1.2 : 0.45
         let ticket = generation
         let start = ProcessInfo.processInfo.systemUptime
         func retry(_ left:Int) {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.06) { [weak self] in
                 guard let self = self, self.generation == ticket, self.recording, !self.finalizing,
-                      self.inputField == nil, ProcessInfo.processInfo.systemUptime - start < 0.45,
+                      self.inputField == nil, ProcessInfo.processInfo.systemUptime - start < delayLimit,
                       NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
                 if let old = win {
                     guard let now = self.attr(ax,kAXFocusedWindowAttribute), CFEqual(old,now) else { return }
                 }
+                let age = ProcessInfo.processInfo.systemUptime - start
+                if extended {
+                    let click = CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:.leftMouseDown)
+                    let key = CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:.keyDown)
+                    guard QRetryFocus(age,click,key,self.activationSerial == activation ? 1:0) != 0 else {
+                        self.focusReport = "入力先変更の可能性"; return
+                    }
+                    if let first = initialFocus, let role = initialRole, !["AXWindow","AXWebArea","AXGroup","AXApplication","AXScrollArea","AXUnknown"].contains(role),
+                       let now = self.element(ax,kAXFocusedUIElementAttribute), !CFEqual(first,now) { return }
+                }
                 self.inputField = self.focusedField(app)
+                if self.inputField != nil && extended { self.browserReport += " / 再取得成功" }
                 if self.inputField == nil && left > 1 && self.focusReport != "保護された欄" { retry(left-1) }
             }
         }
-        retry(4)
+        retry(extended ? 18 : 4)
     }
     func setState(_ s: String) { state = s; refresh() }
     @objc func permission() { let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary; _ = AXIsProcessTrustedWithOptions(opts) }
@@ -460,7 +512,7 @@ final class App: NSObject, NSApplicationDelegate {
         let ready = check?.isAvailable == true
         func flag(_ value:Bool) -> String { value ? "○" : "×" }
         let lines: [String] = registration + ["ブラウザ  " + browserReport, "入力先  " + focusReport, "貼付  " + pasteReport, "受信  " + lastKey, "録音  " + lastStart, "長押し  " + flag(holdMode), "アクセシビリティ  " + flag(AXIsProcessTrusted()), "状態  " + state, "マイク許可  " + flag(mic), "音声認識許可  " + flag(speech), "日本語の端末内認識  " + flag(local), "認識サービス利用可  " + flag(ready), "直近の結果  " + detail, "音声入力  " + copyReport]
-        message("Quorra 0.7.1 診断", lines.joined(separator:"\n"))
+        message("Quorra 0.7.2 診断", lines.joined(separator:"\n"))
     }
     func microphone(_ completion:@escaping () -> Void) {
         stop()

@@ -15,4 +15,8 @@ static inline int QPasteGate(int trusted, int sameApp, int sameClipboard,
 static inline int QEditor(int setValue, int caret, int focused, int staticText) {
     return !staticText && (setValue || (caret && focused));
 }
+// Reject late acquisition after a click, another keystroke or app switch.
+static inline int QRetryFocus(double age, double click, double key, int sameActivation) {
+    return sameActivation && age >= 0 && age < 1.2 && click >= age && key >= age;
+}
 #endif
