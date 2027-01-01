@@ -30,5 +30,5 @@ productbuild --distribution Distribution.xml --package-path "$work/components" "
 pkgutil --expand-full "$out" "$work/check"
 binary=$(find "$work/check" -path '*/Quorra.app/Contents/MacOS/Quorra' -type f -print -quit)
 cmp "$binary" "$app/Contents/MacOS/Quorra"
-lipo -verify_arch arm64 "$binary"
+lipo "$binary" -verify_arch arm64
 shasum -a 256 "$out"
