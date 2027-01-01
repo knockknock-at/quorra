@@ -395,13 +395,22 @@ final class App: NSObject, NSApplicationDelegate {
         }
         return nil
     }
+    var browserReport = "対象外"
+    func isChrome(_ app:NSRunningApplication) -> Bool {
+        let id = app.bundleIdentifier ?? ""
+        return id == "com.google.Chrome" || id.hasPrefix("com.google.Chrome.")
+    }
     func captureFocus() {
+        browserReport = "対象外"
         inputField = focusedField(target)
         guard inputField == nil, paste, AXIsProcessTrusted(), let app = target,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
               focusReport != "保護された欄" else { return }
         let ax = AXUIElementCreateApplication(app.processIdentifier)
-        if ["com.google.Chrome","com.microsoft.edgemac","com.brave.Browser","company.thebrowser.Browser"].contains(app.bundleIdentifier ?? "") || app.bundleURL.map({ FileManager.default.fileExists(atPath:$0.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) }) == true {
+        if isChrome(app) {
+            let result = AXUIElementSetAttributeValue(ax,"AXEnhancedUserInterface" as CFString,kCFBooleanTrue)
+            browserReport = "Chrome AX " + String(result.rawValue)
+        } else if ["com.microsoft.edgemac","com.brave.Browser","company.thebrowser.Browser"].contains(app.bundleIdentifier ?? "") || app.bundleURL.map({ FileManager.default.fileExists(atPath:$0.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) }) == true {
             _ = AXUIElementSetAttributeValue(ax,"AXManualAccessibility" as CFString,kCFBooleanTrue)
         }
         let win = attr(ax,kAXFocusedWindowAttribute)
@@ -450,7 +459,7 @@ final class App: NSObject, NSApplicationDelegate {
         let local = check?.supportsOnDeviceRecognition == true
         let ready = check?.isAvailable == true
         func flag(_ value:Bool) -> String { value ? "○" : "×" }
-        let lines: [String] = registration + ["入力先  " + focusReport, "貼付  " + pasteReport, "受信  " + lastKey, "録音  " + lastStart, "長押し  " + flag(holdMode), "アクセシビリティ  " + flag(AXIsProcessTrusted()), "状態  " + state, "マイク許可  " + flag(mic), "音声認識許可  " + flag(speech), "日本語の端末内認識  " + flag(local), "認識サービス利用可  " + flag(ready), "直近の結果  " + detail, "音声入力  " + copyReport]
+        let lines: [String] = registration + ["ブラウザ  " + browserReport, "入力先  " + focusReport, "貼付  " + pasteReport, "受信  " + lastKey, "録音  " + lastStart, "長押し  " + flag(holdMode), "アクセシビリティ  " + flag(AXIsProcessTrusted()), "状態  " + state, "マイク許可  " + flag(mic), "音声認識許可  " + flag(speech), "日本語の端末内認識  " + flag(local), "認識サービス利用可  " + flag(ready), "直近の結果  " + detail, "音声入力  " + copyReport]
         message("Quorra 0.7.1 診断", lines.joined(separator:"\n"))
     }
     func microphone(_ completion:@escaping () -> Void) {
@@ -716,7 +725,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
         let attr = kAXSelectedTextAttribute as CFString
         var writable:DarwinBoolean = false
-        let direct = AXUIElementIsAttributeSettable(original,attr,&writable) == .success && writable.boolValue
+        let direct = !isChrome(app) && AXUIElementIsAttributeSettable(original,attr,&writable) == .success && writable.boolValue
         guard let check = focusedField(app), CFEqual(check,original),
               NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
               NSPasteboard.general.changeCount == change else {

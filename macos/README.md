@@ -26,3 +26,6 @@ Apple Silicon（M1以降）・macOS 13以降。Xcodeやターミナルは不要�
 
 ## 開発者向け配布手順
 GitHub Actions の通常ビルドは未公証の検証用です。一般配布には署名用 Mac のキーチェーンに Developer ID Application、Developer ID Installer の各証明書と秘密鍵、notarytool の認証プロファイルを用意します。APP_IDENTITY と PKG_IDENTITY に各署名 ID、NOTARY_PROFILE にプロファイル名を指定して bash package.sh release を実行します。認証情報はリポジトリに置きません。公証、チケット添付、検証に成功した場合のみ今回生成した -release.pkg を配布してください。
+
+## Chrome での確認
+アドレスバーではなく、Webページの本文入力欄で ⌥⌘J を押して話し、全キーを離します。録音中にタブや入力欄を切り替えないでください。Chrome では入力欄の検出に失敗したとき、アクセシビリティ情報の有効化を要求して再確認します。同じ入力欄を確認後、Chrome に ⌘V を送信します。「送信済」は文字が実際に入ったことまでは示しません。失敗した場合は ⌥＋クリック →「診断結果」の「ブラウザ」「入力先」「貼付」を確認してください。
