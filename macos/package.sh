@@ -24,9 +24,9 @@ codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 pkgbuild --analyze --root "$work/root" "$work/list.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$work/list.plist"
-pkgbuild --root "$work/root" --component-plist "$work/list.plist" --identifier at.knockknock.quorra.prototype.pkg --version 0.6.0 --install-location / "$work/components/Quorra.pkg"
-out=dist/Quorra-Mac-0.6.0.pkg
-productbuild --distribution Distribution.xml --package-path "$work/components" "$out"
+pkgbuild --scripts scripts --root "$work/root" --component-plist "$work/list.plist" --identifier at.knockknock.quorra.prototype.pkg --version 0.7.0 --install-location / "$work/components/Quorra.pkg"
+out=dist/Quorra-Mac-0.7.0.pkg
+productbuild --resources resources --distribution Distribution.xml --package-path "$work/components" "$out"
 pkgutil --expand-full "$out" "$work/check"
 binary=$(find "$work/check" -path '*/Quorra.app/Contents/MacOS/Quorra' -type f -print -quit)
 cmp "$binary" "$app/Contents/MacOS/Quorra"

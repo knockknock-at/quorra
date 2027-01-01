@@ -70,7 +70,7 @@ final class App: NSObject, NSApplicationDelegate {
             else if recording || panel != nil || holdWatch != nil { cancel() }
             return
         }
-        guard holdWatch == nil, NSApp.modalWindow == nil, !measurement else { return }
+        guard !inSetup, holdWatch == nil, NSApp.modalWindow == nil, !measurement else { return }
         guard holdMode, panel == nil, !recording else { manual(); return }
         let app = NSWorkspace.shared.frontmostApplication
         lastStart = "許可確認中"
@@ -111,6 +111,93 @@ final class App: NSObject, NSApplicationDelegate {
         _ = status.button?.sendAction(on:[.leftMouseUp,.rightMouseUp])
         refresh()
         installKeys()
+        if !prefs.bool(forKey:"guided07") || AVCaptureDevice.authorizationStatus(for:.audio) != .authorized || SFSpeechRecognizer.authorizationStatus() != .authorized || (paste && !AXIsProcessTrusted()) {
+            DispatchQueue.main.async { self.setupGuide() }
+        }
+    }
+    var inSetup = false
+    func openPrivacy(_ key:String) {
+        if let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_" + key), NSWorkspace.shared.open(url) { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath:"/System/Applications/System Settings.app"))
+    }
+    @objc func setupGuide() {
+        guard !inSetup, !recording, panel == nil, !measurement else { return }
+        inSetup = true
+        let mic = AVCaptureDevice.authorizationStatus(for:.audio)
+        let speech = SFSpeechRecognizer.authorizationStatus()
+        let ax = AXIsProcessTrusted()
+        let done = mic == .authorized && speech == .authorized && (ax || !paste)
+        let alert = NSAlert()
+        alert.messageText = done ? "Quorra の準備ができました" : "Quorra の初期設定"
+        let checklist = [(mic == .authorized ? "✓" : "○") + "  マイク　声を録音",
+                         (speech == .authorized ? "✓" : "○") + "  音声認識　日本語に変換",
+                         (ax ? "✓" : "○") + "  アクセシビリティ　自動貼り付け"]
+        var title = "完了"
+        var note = "入力欄にカーソルを置いて、" + (holdMode ? "⌥⌘J を押しながら話し、離します。" : "⌥⌘J で録音を開始・停止します。")
+        if mic != .authorized {
+            title = mic == .notDetermined ? "マイクの許可へ" : "マイク設定を開く"
+            note = "マイクと音声認識を順に許可します。確認画面では「許可」を選んでください。"
+        } else if speech != .authorized {
+            title = speech == .notDetermined ? "音声認識の許可へ" : "音声認識設定を開く"
+            note = "「音声認識」で Quorra を許可してください。"
+        } else if !ax && paste {
+            title = "アクセシビリティを開く"
+            note = "Quorra をオンにしてください。表示されない場合は ＋ から ~/Applications/Quorra.app を追加します。更新後は再起動が必要な場合があります。"
+        }
+        alert.informativeText = checklist.joined(separator:"\n") + "\n\n" + note
+        alert.addButton(withTitle:title)
+        if !done {
+            alert.addButton(withTitle:"あとで")
+            if mic == .authorized && speech == .authorized {
+                alert.addButton(withTitle:"コピーのみで使う")
+            }
+        }
+        NSApp.activate(ignoringOtherApps:true)
+        let result = alert.runModal()
+        inSetup = false
+        if result == .alertThirdButtonReturn {
+            prefs.set(false,forKey:"autoPaste")
+            prefs.set(true,forKey:"guided07")
+            setState("コピーのみ")
+            return
+        }
+        guard result == .alertFirstButtonReturn else { return }
+        if done {
+            prefs.set(true,forKey:"guided07")
+            NSApp.hide(nil)
+            return
+        }
+        if mic == .notDetermined {
+            inSetup = true
+            AVCaptureDevice.requestAccess(for:.audio) { _ in DispatchQueue.main.async {
+                self.inSetup = false
+                self.setupGuide()
+            }}
+            return
+        }
+        if mic == .authorized && speech == .notDetermined {
+            inSetup = true
+            SFSpeechRecognizer.requestAuthorization { _ in DispatchQueue.main.async {
+                self.inSetup = false
+                self.setupGuide()
+            }}
+            return
+        }
+        let key = mic != .authorized ? "Microphone" : (speech != .authorized ? "SpeechRecognition" : "Accessibility")
+        let check = NSAlert()
+        check.messageText = "許可したらここに戻ってください"
+        check.informativeText = note + "\nシステム設定 → プライバシーとセキュリティで変更できます。"
+        check.addButton(withTitle:"許可を再確認")
+        check.addButton(withTitle:"あとで")
+        inSetup = true
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.3) { [weak self] in
+            guard let self = self, self.inSetup else { return }
+            if key == "Accessibility" { self.permission() }
+            self.openPrivacy(key)
+        }
+        let retry = check.runModal() == .alertFirstButtonReturn
+        inSetup = false
+        if retry { DispatchQueue.main.async { self.setupGuide() } }
     }
     func refresh() {
         let image = Bundle.main.url(forResource:icon, withExtension:"png").flatMap { NSImage(contentsOf:$0) }
@@ -118,7 +205,7 @@ final class App: NSObject, NSApplicationDelegate {
         status.button?.image = image
         status.button?.imagePosition = .imageLeading
         status.button?.title = (image == nil ? "Q " : " ") + state
-        status.button?.toolTip = "Quorra 0.6.0　クリックで録音・停止 ／ 右クリックで設定"
+        status.button?.toolTip = "Quorra 0.7.0　クリックで録音・停止 ／ 右クリックで設定"
     }
 
     @objc func statusClick(_ button:NSStatusBarButton) {
@@ -140,40 +227,23 @@ final class App: NSObject, NSApplicationDelegate {
             item.isEnabled = available
             menu.addItem(item)
         }
-        add("録音・確定　⌥⌘J または ⌃⌥F8",#selector(settings),false)
-        let free = !recording && !measurement && panel == nil
-        add("Quorra 0.6.0   |   録音上限 \(limit) 秒",#selector(settings),false)
-        let hold = idleMinutes < 0 ? "終了まで保持" : (idleMinutes == 0 ? "変換後すぐ解放" : "\(idleMinutes)分後に解放")
-        add("Apple 音声認識  ·  " + hold, #selector(settings), false)
-        menu.addItem(.separator())
-        if !free {
-            if panel != nil { add("次へ・確定　⌃⌥F8",#selector(manual)) }
-            else if recording { add("録音終了　⌃⌥F8",#selector(finish),!finalizing) }
-            add("取り消し　⌃⌥F9",#selector(cancel))
-            menu.addItem(.separator())
+        let free = !recording && !measurement && panel == nil && !inSetup
+        if free { add("音声入力　⌥⌘J",#selector(manual)) }
+        if recording || panel != nil {
+            add(panel != nil ? "次へ・確定" : "録音終了",#selector(manual),!finalizing)
+            add("取り消し",#selector(cancel))
         }
+        if enabled { add("ウェイク待機を停止",#selector(toggle),free) }
         add("設定…",#selector(settings),free)
-        add("音声認識を今すぐ解放",#selector(releaseNow),free && !enabled && recognizer != nil)
-        let extras = NSMenu()
-        extras.autoenablesItems = false
-        func extra(_ label:String,_ action:Selector) {
-            let item = NSMenuItem(title:label,action:action,keyEquivalent:"")
-            item.target = self
-            extras.addItem(item)
+        if NSApp.currentEvent?.modifierFlags.contains(.option) == true && free {
+            menu.addItem(.separator())
+            add("初期設定…",#selector(setupGuide),!enabled)
+            add("診断結果",#selector(diagnostics))
+            add("直近の認識文・再コピー",#selector(reviewText))
+            if !enabled { add("ウェイク待機を開始",#selector(toggle)) }
+            add("選択文字を読み上げ",#selector(readSelection))
+            add("マイクテスト",#selector(testMic),!enabled)
         }
-        extra("かんたん入力に切り替え（2秒・自動貼付）",#selector(quickMode))
-        extra("直近の認識文・再コピー",#selector(reviewText))
-        extra(enabled ? "ウェイク待機を停止" : "ウェイク待機を開始",#selector(toggle))
-        extra("選択文字を読み上げ",#selector(readSelection))
-        extras.addItem(.separator())
-        extra("アクセシビリティ許可",#selector(permission))
-        extra("マイクテスト（5秒）",#selector(testMic))
-        extra("コピーのテスト（上書き）",#selector(testCopy))
-        extra("診断結果",#selector(diagnostics))
-        let more = NSMenuItem(title:"その他の機能・診断",action:nil,keyEquivalent:"")
-        more.isEnabled = free
-        more.submenu = extras
-        menu.addItem(more)
         menu.addItem(.separator())
         add("Quorra を終了",#selector(quit))
         menu.popUp(positioning:nil,at:NSPoint(x:0,y:button.bounds.height),in:button)
@@ -262,31 +332,67 @@ final class App: NSObject, NSApplicationDelegate {
     }
     // Compare the original focused control, without reading its contents.
     var inputField: AXUIElement?
+    var focusReport = "未確認"
+    func attr(_ obj:AXUIElement,_ key:String) -> CFTypeRef? {
+        var v:CFTypeRef?
+        return AXUIElementCopyAttributeValue(obj,key as CFString,&v) == .success ? v : nil
+    }
     func focusedField(_ app:NSRunningApplication?) -> AXUIElement? {
         guard paste, AXIsProcessTrusted(), let app = app,
-              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { focusReport = "権限または前面アプリ"; return nil }
         let ax = AXUIElementCreateApplication(app.processIdentifier)
-        var raw: CFTypeRef?
-        let focusKey = kAXFocusedUIElementAttribute as CFString
-        if AXUIElementCopyAttributeValue(ax,focusKey,&raw) != .success || raw == nil {
-            raw = nil
-            guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(),focusKey,&raw) == .success else { return nil }
+        focusReport = "フォーカス取得不可"
+        for source in [ax,AXUIElementCreateSystemWide()] {
+            AXUIElementSetMessagingTimeout(source,0.12)
+            guard let v = attr(source,kAXFocusedUIElementAttribute), CFGetTypeID(v) == AXUIElementGetTypeID() else { continue }
+            let field = v as! AXUIElement
+            var owner:pid_t = 0
+            guard AXUIElementGetPid(field,&owner) == .success, owner == app.processIdentifier,
+                  let role = attr(field,kAXRoleAttribute) as? String else { continue }
+            var sub:CFTypeRef?
+            let status = AXUIElementCopyAttributeValue(field,kAXSubroleAttribute as CFString,&sub)
+            guard status == .success || status == .noValue || status == .attributeUnsupported else { continue }
+            if role == "AXSecureTextField" || (sub as? String) == "AXSecureTextField" || attr(field,"AXProtectedContent") as? Bool == true {
+                focusReport = "保護された欄"; return nil
+            }
+            focusReport = role
+            guard attr(field,kAXEnabledAttribute) as? Bool != false else { continue }
+            var writable:DarwinBoolean = false
+            if ["AXTextArea","AXTextField","AXComboBox","AXSearchField"].contains(role) ||
+                attr(field,"AXEditable") as? Bool == true ||
+                (AXUIElementIsAttributeSettable(field,kAXSelectedTextAttribute as CFString,&writable) == .success && writable.boolValue) ||
+                (attr(field,kAXSelectedTextRangeAttribute) != nil && AXUIElementIsAttributeSettable(field,kAXValueAttribute as CFString,&writable) == .success && writable.boolValue) {
+                return field
+            }
         }
-        guard let value = raw, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        let field = value as! AXUIElement
-        var owner: pid_t = 0
-        guard AXUIElementGetPid(field,&owner) == .success, owner == app.processIdentifier else { return nil }
-        var role: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(field,kAXRoleAttribute as CFString,&role) == .success,
-              let kind = role as? String else { return nil }
-        var editable: DarwinBoolean = false
-        guard ["AXTextArea","AXTextField","AXComboBox","AXSearchField"].contains(kind) ||
-            (AXUIElementIsAttributeSettable(field,kAXSelectedTextAttribute as CFString,&editable) == .success && editable.boolValue) else { return nil }
-        var subrole: CFTypeRef?
-        let subStatus = AXUIElementCopyAttributeValue(field,kAXSubroleAttribute as CFString,&subrole)
-        guard subStatus == .success || subStatus == .noValue || subStatus == .attributeUnsupported else { return nil }
-        if (subrole as? String) == "AXSecureTextField" { return nil }
-        return field
+        return nil
+    }
+    func captureFocus() {
+        inputField = focusedField(target)
+        guard inputField == nil, paste, AXIsProcessTrusted(), let app = target,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+              focusReport != "保護された欄" else { return }
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        if let url = app.bundleURL, FileManager.default.fileExists(atPath:url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) {
+            _ = AXUIElementSetAttributeValue(ax,"AXManualAccessibility" as CFString,kCFBooleanTrue)
+        }
+        let win = attr(ax,kAXFocusedWindowAttribute)
+        let ticket = generation
+        let start = ProcessInfo.processInfo.systemUptime
+        func retry(_ left:Int) {
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.06) { [weak self] in
+                guard let self = self, self.generation == ticket, self.recording, !self.finalizing,
+                      self.inputField == nil, ProcessInfo.processInfo.systemUptime - start < 0.45,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
+                if let old = win {
+                    guard let now = self.attr(ax,kAXFocusedWindowAttribute), CFEqual(old,now) else { return }
+                }
+                self.inputField = self.focusedField(app)
+                if self.inputField == nil && left > 1 && self.focusReport != "保護された欄" { retry(left-1) }
+            }
+        }
+        retry(4)
     }
     func setState(_ s: String) { state = s; refresh() }
     @objc func permission() { let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary; _ = AXIsProcessTrustedWithOptions(opts) }
@@ -317,8 +423,8 @@ final class App: NSObject, NSApplicationDelegate {
         let local = check?.supportsOnDeviceRecognition == true
         let ready = check?.isAvailable == true
         func flag(_ value:Bool) -> String { value ? "○" : "×" }
-        let lines: [String] = registration + ["貼付  " + pasteReport, "受信  " + lastKey, "録音  " + lastStart, "長押し  " + flag(holdMode), "アクセシビリティ  " + flag(AXIsProcessTrusted()), "状態  " + state, "マイク許可  " + flag(mic), "音声認識許可  " + flag(speech), "日本語の端末内認識  " + flag(local), "認識サービス利用可  " + flag(ready), "直近の結果  " + detail, "音声入力  " + copyReport]
-        message("Quorra 0.6.0 診断", lines.joined(separator:"\n"))
+        let lines: [String] = registration + ["入力先  " + focusReport, "貼付  " + pasteReport, "受信  " + lastKey, "録音  " + lastStart, "長押し  " + flag(holdMode), "アクセシビリティ  " + flag(AXIsProcessTrusted()), "状態  " + state, "マイク許可  " + flag(mic), "音声認識許可  " + flag(speech), "日本語の端末内認識  " + flag(local), "認識サービス利用可  " + flag(ready), "直近の結果  " + detail, "音声入力  " + copyReport]
+        message("Quorra 0.7.0 診断", lines.joined(separator:"\n"))
     }
     func microphone(_ completion:@escaping () -> Void) {
         stop()
@@ -392,7 +498,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
     }
     @objc func toggle() { guard !measurement && !recording else { return }; if enabled { enabled = false; cancel() } else { authorize { self.enabled = true; self.start(false) } } }
-    @objc func manual() { guard NSApp.modalWindow == nil, !measurement else { return }; if panel != nil {
+    @objc func manual() { guard !inSetup, NSApp.modalWindow == nil, !measurement else { return }; if panel != nil {
             if page + 1 < pages.count { page += 1; displayPage() }
             else { closePreview(); deliver() }
             return
@@ -402,7 +508,7 @@ final class App: NSObject, NSApplicationDelegate {
     func start(_ capture: Bool, holding:Bool = false) {
         stop(keepWatch:holding); recording = capture; text = ""
         if capture {
-            inputField = focusedField(target)
+            captureFocus()
             recent = ""
             updates = 0
             usedPartial = true
@@ -630,7 +736,7 @@ final class App: NSObject, NSApplicationDelegate {
         guard ok, paste else { pasteReport = stateLabel; return }
         guard AXIsProcessTrusted() else { pasteStatus("アクセシビリティ要許可"); return }
         guard let app = app, let original = original else {
-            pasteStatus("コピー済・録音開始時の入力欄が不明"); return
+            pasteStatus("コピー済・⌘V で貼付"); return
         }
         pendingPaste = true
         pasteReport = "キー解放待ち"
@@ -729,9 +835,11 @@ final class App: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle:"保存")
         alert.addButton(withTitle:"キャンセル")
         alert.addButton(withTitle:"初期値に戻す")
+        alert.addButton(withTitle:"初期設定…")
         NSApp.activate(ignoringOtherApps:true)
         while true {
             let response = alert.runModal()
+            if response.rawValue == 1003 { DispatchQueue.main.async { self.setupGuide() }; return }
             if response == .alertThirdButtonReturn { fill(true); continue }
             guard response == .alertFirstButtonReturn else { break }
             let key = word.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)

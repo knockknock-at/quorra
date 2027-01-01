@@ -1,0 +1,8 @@
+#!/bin/sh
+# Do not launch as root or into another user's session.
+uid=$(/usr/bin/id -u)
+[ "$uid" != 0 ] && [ "$uid" = "$(/usr/bin/stat -f %u /dev/console)" ] || exit 0
+app="$HOME/Applications/Quorra.app"
+[ -d "$app" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 12 ] || exit 0
+/usr/bin/open "$app" || :
+exit 0
