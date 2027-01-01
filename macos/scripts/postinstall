@@ -3,6 +3,6 @@
 uid=$(/usr/bin/id -u)
 [ "$uid" != 0 ] && [ "$uid" = "$(/usr/bin/stat -f %u /dev/console)" ] || exit 0
 app="$HOME/Applications/Quorra.app"
-[ -d "$app" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 12 ] || exit 0
+[ -d "$app" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 13 ] || exit 0
 /usr/bin/open "$app" || :
 exit 0

@@ -20,13 +20,32 @@ clang test_paste.c -o "$work/test"
 "$work/test"
 xcrun clang -target arm64-apple-macos13.0 -c Shortcuts.c -o "$work/Shortcuts.o"
 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos13.0 -import-objc-header Shortcuts.h Quorra.swift "$work/Shortcuts.o" -framework Carbon -framework Cocoa -framework Speech -framework AVFoundation -framework ApplicationServices -o "$app/Contents/MacOS/Quorra"
-codesign --force --sign - "$app"
+case "${1:-test}" in
+  release)
+    : "${APP_IDENTITY:?Developer ID Application}" "${PKG_IDENTITY:?Developer ID Installer}" "${NOTARY_PROFILE:?Keychain profile}"
+    codesign --force --options runtime --entitlements Release.entitlements --timestamp --sign "$APP_IDENTITY" "$app"
+    ;;
+  test) codesign --force --sign - "$app" ;;
+  *) exit 2 ;;
+esac
 codesign --verify --strict "$app"
 pkgbuild --analyze --root "$work/root" "$work/list.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$work/list.plist"
-pkgbuild --scripts scripts --root "$work/root" --component-plist "$work/list.plist" --identifier at.knockknock.quorra.prototype.pkg --version 0.7.0 --install-location / "$work/components/Quorra.pkg"
-out=dist/Quorra-Mac-0.7.0.pkg
-productbuild --resources resources --distribution Distribution.xml --package-path "$work/components" "$out"
+pkgbuild --scripts scripts --root "$work/root" --component-plist "$work/list.plist" --identifier at.knockknock.quorra.prototype.pkg --version 0.7.1 --install-location / "$work/components/Quorra.pkg"
+out=dist/Quorra-Mac-0.7.1.pkg
+productbuild --resources resources --distribution Distribution.xml --package-path "$work/components" "$work/test.pkg"
+if [[ "${1:-test}" == release ]]; then
+  productsign --sign "$PKG_IDENTITY" --timestamp "$work/test.pkg" "$work/signed.pkg"
+  pkgutil --check-signature "$work/signed.pkg"
+  xcrun notarytool submit "$work/signed.pkg" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$work/signed.pkg"
+  xcrun stapler validate "$work/signed.pkg"
+  spctl --assess --type install -v "$work/signed.pkg"
+  out=dist/Quorra-Mac-0.7.1-release.pkg
+  mv "$work/signed.pkg" "$out"
+else
+  mv "$work/test.pkg" "$out"
+fi
 pkgutil --expand-full "$out" "$work/check"
 binary=$(find "$work/check" -path '*/Quorra.app/Contents/MacOS/Quorra' -type f -print -quit)
 cmp "$binary" "$app/Contents/MacOS/Quorra"

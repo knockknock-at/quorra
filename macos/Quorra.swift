@@ -205,7 +205,7 @@ final class App: NSObject, NSApplicationDelegate {
         status.button?.image = image
         status.button?.imagePosition = .imageLeading
         status.button?.title = (image == nil ? "Q " : " ") + state
-        status.button?.toolTip = "Quorra 0.7.0　クリックで録音・停止 ／ 右クリックで設定"
+        status.button?.toolTip = "Quorra 0.7.1　クリックで録音・停止 ／ 右クリックで設定"
     }
 
     @objc func statusClick(_ button:NSStatusBarButton) {
@@ -337,33 +337,60 @@ final class App: NSObject, NSApplicationDelegate {
         var v:CFTypeRef?
         return AXUIElementCopyAttributeValue(obj,key as CFString,&v) == .success ? v : nil
     }
+    func element(_ obj:AXUIElement,_ key:String) -> AXUIElement? {
+        guard let raw = attr(obj,key), CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
+        return (raw as! AXUIElement)
+    }
     func focusedField(_ app:NSRunningApplication?) -> AXUIElement? {
         guard paste, AXIsProcessTrusted(), let app = app,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { focusReport = "権限または前面アプリ"; return nil }
         let ax = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(ax,0.15)
+        let window = element(ax,kAXFocusedWindowAttribute)
+        var sources = [ax,AXUIElementCreateSystemWide()]
+        if let w = window { sources.append(w) }
         focusReport = "フォーカス取得不可"
-        for source in [ax,AXUIElementCreateSystemWide()] {
-            AXUIElementSetMessagingTimeout(source,0.12)
-            guard let v = attr(source,kAXFocusedUIElementAttribute), CFGetTypeID(v) == AXUIElementGetTypeID() else { continue }
-            let field = v as! AXUIElement
-            var owner:pid_t = 0
-            guard AXUIElementGetPid(field,&owner) == .success, owner == app.processIdentifier,
-                  let role = attr(field,kAXRoleAttribute) as? String else { continue }
-            var sub:CFTypeRef?
-            let status = AXUIElementCopyAttributeValue(field,kAXSubroleAttribute as CFString,&sub)
-            guard status == .success || status == .noValue || status == .attributeUnsupported else { continue }
-            if role == "AXSecureTextField" || (sub as? String) == "AXSecureTextField" || attr(field,"AXProtectedContent") as? Bool == true {
-                focusReport = "保護された欄"; return nil
-            }
-            focusReport = role
-            guard attr(field,kAXEnabledAttribute) as? Bool != false else { continue }
-            var writable:DarwinBoolean = false
-            if ["AXTextArea","AXTextField","AXComboBox","AXSearchField"].contains(role) ||
-                attr(field,"AXEditable") as? Bool == true ||
-                (AXUIElementIsAttributeSettable(field,kAXSelectedTextAttribute as CFString,&writable) == .success && writable.boolValue) ||
-                (attr(field,kAXSelectedTextRangeAttribute) != nil && AXUIElementIsAttributeSettable(field,kAXValueAttribute as CFString,&writable) == .success && writable.boolValue) {
-                return field
+        for source in sources {
+            var current = element(source,kAXFocusedUIElementAttribute)
+            for _ in 0..<5 {
+                guard let field = current else { break }
+                var owner:pid_t = 0
+                guard AXUIElementGetPid(field,&owner) == .success else { break }
+                // A hosted web editor may live in a separate process. Require a
+                // direct focus reference from the target and matching window.
+                if owner != app.processIdentifier {
+                    guard let w = window, let fw = element(field,kAXWindowAttribute),CFEqual(w,fw),
+                          let direct = element(ax,kAXFocusedUIElementAttribute),CFEqual(direct,field) else {
+                        focusReport = "別プロセス・所属未確認"; break
+                    }
+                }
+                guard let role = attr(field,kAXRoleAttribute) as? String else { break }
+                var sub:CFTypeRef?
+                let status = AXUIElementCopyAttributeValue(field,kAXSubroleAttribute as CFString,&sub)
+                guard status == .success || status == .noValue || status == .attributeUnsupported else { break }
+                if role == "AXSecureTextField" || (sub as? String) == "AXSecureTextField" || attr(field,"AXProtectedContent") as? Bool == true {
+                    focusReport = "保護された欄"; return nil
+                }
+                focusReport = role
+                guard attr(field,kAXEnabledAttribute) as? Bool != false else { break }
+                var writable:DarwinBoolean = false
+                if ["AXTextArea","AXTextField","AXComboBox","AXSearchField"].contains(role) ||
+                    attr(field,"AXEditable") as? Bool == true ||
+                    (AXUIElementIsAttributeSettable(field,kAXSelectedTextAttribute as CFString,&writable) == .success && writable.boolValue) {
+                    return field
+                }
+                if attr(field,kAXSelectedTextRangeAttribute) != nil {
+                    let canSet = AXUIElementIsAttributeSettable(field,kAXValueAttribute as CFString,&writable) == .success && writable.boolValue
+                    let caret = attr(field,"AXInsertionPointLineNumber") != nil
+                    let focused = attr(field,kAXFocusedAttribute) as? Bool == true
+                    if QEditor(canSet ? 1:0,caret ? 1:0,focused ? 1:0,role == "AXStaticText" ? 1:0) != 0 {
+                        focusReport = role + "・カーソル確認"
+                        return field
+                    }
+                }
+                guard let next = element(field,kAXFocusedUIElementAttribute), !CFEqual(next,field) else { break }
+                current = next
             }
         }
         return nil
@@ -374,7 +401,7 @@ final class App: NSObject, NSApplicationDelegate {
               NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
               focusReport != "保護された欄" else { return }
         let ax = AXUIElementCreateApplication(app.processIdentifier)
-        if let url = app.bundleURL, FileManager.default.fileExists(atPath:url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) {
+        if ["com.google.Chrome","com.microsoft.edgemac","com.brave.Browser","company.thebrowser.Browser"].contains(app.bundleIdentifier ?? "") || app.bundleURL.map({ FileManager.default.fileExists(atPath:$0.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) }) == true {
             _ = AXUIElementSetAttributeValue(ax,"AXManualAccessibility" as CFString,kCFBooleanTrue)
         }
         let win = attr(ax,kAXFocusedWindowAttribute)
@@ -424,7 +451,7 @@ final class App: NSObject, NSApplicationDelegate {
         let ready = check?.isAvailable == true
         func flag(_ value:Bool) -> String { value ? "○" : "×" }
         let lines: [String] = registration + ["入力先  " + focusReport, "貼付  " + pasteReport, "受信  " + lastKey, "録音  " + lastStart, "長押し  " + flag(holdMode), "アクセシビリティ  " + flag(AXIsProcessTrusted()), "状態  " + state, "マイク許可  " + flag(mic), "音声認識許可  " + flag(speech), "日本語の端末内認識  " + flag(local), "認識サービス利用可  " + flag(ready), "直近の結果  " + detail, "音声入力  " + copyReport]
-        message("Quorra 0.7.0 診断", lines.joined(separator:"\n"))
+        message("Quorra 0.7.1 診断", lines.joined(separator:"\n"))
     }
     func microphone(_ completion:@escaping () -> Void) {
         stop()
@@ -736,7 +763,7 @@ final class App: NSObject, NSApplicationDelegate {
         guard ok, paste else { pasteReport = stateLabel; return }
         guard AXIsProcessTrusted() else { pasteStatus("アクセシビリティ要許可"); return }
         guard let app = app, let original = original else {
-            pasteStatus("コピー済・⌘V で貼付"); return
+            pasteStatus("コピー済・入力先未確認"); return
         }
         pendingPaste = true
         pasteReport = "キー解放待ち"

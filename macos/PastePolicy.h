@@ -11,4 +11,8 @@ static inline int QPasteGate(int trusted, int sameApp, int sameClipboard,
     if (!field) return expired ? -6 : 1;
     return 0;
 }
+// Caller checked selection range, ownership, enabled state and secure subrole.
+static inline int QEditor(int setValue, int caret, int focused, int staticText) {
+    return !staticText && (setValue || (caret && focused));
+}
 #endif
