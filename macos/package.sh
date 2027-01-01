@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+app="$work/root/Applications/Quorra.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$work/Q.iconset" "$work/components" dist
+cp Info.plist "$app/Contents/"
+cp icons/*.png "$app/Contents/Resources/"
+for n in 16 32 128 256 512; do
+  sips -z "$n" "$n" icons/quorra.png --out "$work/Q.iconset/icon_${n}x${n}.png" >/dev/null
+  sips -z "$((2*n))" "$((2*n))" icons/quorra.png --out "$work/Q.iconset/icon_${n}x${n}@2x.png" >/dev/null
+done
+iconutil -c icns "$work/Q.iconset" -o "$app/Contents/Resources/Quorra.icns"
+clang test_paste.c -o "$work/test"
+"$work/test"
+xcrun clang -target arm64-apple-macos13.0 -c Shortcuts.c -o "$work/Shortcuts.o"
+xcrun swiftc -O -swift-version 5 -target arm64-apple-macos13.0 -import-objc-header Shortcuts.h Quorra.swift "$work/Shortcuts.o" -framework Carbon -framework Cocoa -framework Speech -framework AVFoundation -framework ApplicationServices -o "$app/Contents/MacOS/Quorra"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+pkgbuild --analyze --root "$work/root" "$work/list.plist"
+/usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$work/list.plist"
+pkgbuild --root "$work/root" --component-plist "$work/list.plist" --identifier at.knockknock.quorra.prototype.pkg --version 0.6.0 --install-location / "$work/components/Quorra.pkg"
+out=dist/Quorra-Mac-0.6.0.pkg
+productbuild --distribution Distribution.xml --package-path "$work/components" "$out"
+pkgutil --expand-full "$out" "$work/check"
+binary=$(find "$work/check" -path '*/Quorra.app/Contents/MacOS/Quorra' -type f -print -quit)
+cmp "$binary" "$app/Contents/MacOS/Quorra"
+lipo -verify_arch arm64 "$binary"
+shasum -a 256 "$out"
