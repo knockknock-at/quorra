@@ -18,8 +18,11 @@ grep -Fq 'press.selectItem(at:(defaults || holdMode) ? 1 : 0)' Quorra.swift
 grep -Fq 'flow.selectItem(at:defaults ? 2' Quorra.swift
 clang test_paste.c -o "$work/test"
 "$work/test"
+xcrun swiftc -swift-version 5 Punctuation.swift test_marks.swift -o "$work/marks"
+"$work/marks"
+cp Quorra.swift "$work/main.swift"
 xcrun clang -target arm64-apple-macos13.0 -c Shortcuts.c -o "$work/Shortcuts.o"
-xcrun swiftc -O -swift-version 5 -target arm64-apple-macos13.0 -import-objc-header Shortcuts.h Quorra.swift "$work/Shortcuts.o" -framework Carbon -framework Cocoa -framework Speech -framework AVFoundation -framework ApplicationServices -o "$app/Contents/MacOS/Quorra"
+xcrun swiftc -O -swift-version 5 -target arm64-apple-macos13.0 -import-objc-header Shortcuts.h "$work/main.swift" Punctuation.swift "$work/Shortcuts.o" -framework Carbon -framework Cocoa -framework Speech -framework AVFoundation -framework ApplicationServices -o "$app/Contents/MacOS/Quorra"
 case "${1:-test}" in
   release)
     : "${APP_IDENTITY:?Developer ID Application}" "${PKG_IDENTITY:?Developer ID Installer}" "${NOTARY_PROFILE:?Keychain profile}"
@@ -31,8 +34,8 @@ esac
 codesign --verify --strict "$app"
 pkgbuild --analyze --root "$work/root" "$work/list.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$work/list.plist"
-pkgbuild --scripts scripts --root "$work/root" --component-plist "$work/list.plist" --identifier at.knockknock.quorra.prototype.pkg --version 0.7.2 --install-location / "$work/components/Quorra.pkg"
-out=dist/Quorra-Mac-0.7.2.pkg
+pkgbuild --scripts scripts --root "$work/root" --component-plist "$work/list.plist" --identifier at.knockknock.quorra.prototype.pkg --version 0.8.0 --install-location / "$work/components/Quorra.pkg"
+out=dist/Quorra-Mac-0.8.0.pkg
 productbuild --resources resources --distribution Distribution.xml --package-path "$work/components" "$work/test.pkg"
 if [[ "${1:-test}" == release ]]; then
   productsign --sign "$PKG_IDENTITY" --timestamp "$work/test.pkg" "$work/signed.pkg"
@@ -41,7 +44,7 @@ if [[ "${1:-test}" == release ]]; then
   xcrun stapler staple "$work/signed.pkg"
   xcrun stapler validate "$work/signed.pkg"
   spctl --assess --type install -v "$work/signed.pkg"
-  out=dist/Quorra-Mac-0.7.2-release.pkg
+  out=dist/Quorra-Mac-0.8.0-release.pkg
   mv "$work/signed.pkg" "$out"
 else
   mv "$work/test.pkg" "$out"

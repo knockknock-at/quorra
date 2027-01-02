@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-  <title>Quorra 0.7.2</title>
+  <title>Quorra 0.8.0</title>
   <welcome file="Welcome.html"/>
   <conclusion file="Finish.html"/>
   <options customize="never" hostArchitectures="arm64" require-scripts="false"/>
@@ -8,5 +8,5 @@
   <allowed-os-versions><os-version min="13.0"/></allowed-os-versions>
   <choices-outline><line choice="app"/></choices-outline>
   <choice id="app" visible="false"><pkg-ref id="at.knockknock.quorra.prototype.pkg"/></choice>
-  <pkg-ref id="at.knockknock.quorra.prototype.pkg" version="0.7.2">Quorra.pkg</pkg-ref>
+  <pkg-ref id="at.knockknock.quorra.prototype.pkg" version="0.8.0">Quorra.pkg</pkg-ref>
 </installer-gui-script>

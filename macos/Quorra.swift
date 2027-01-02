@@ -104,7 +104,7 @@ final class App: NSObject, NSApplicationDelegate {
         else { lastStart = "録音準備中にキーを離しました"; cancel() }
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        prefs.register(defaults: ["holdToTalk":true, "review":false, "autoPaste":true])
+        prefs.register(defaults: ["holdToTalk":true, "review":false, "autoPaste":true, "punctuate":true, "spokenMarks":true, "endPeriod":false])
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         status.button?.target = self
         status.button?.action = #selector(statusClick(_:))
@@ -208,7 +208,7 @@ final class App: NSObject, NSApplicationDelegate {
         status.button?.image = image
         status.button?.imagePosition = .imageLeading
         status.button?.title = (image == nil ? "Q " : " ") + state
-        status.button?.toolTip = "Quorra 0.7.2　クリックで録音・停止 ／ 右クリックで設定"
+        status.button?.toolTip = "Quorra 0.8.0　クリックで録音・停止 ／ 右クリックで設定"
     }
 
     @objc func statusClick(_ button:NSStatusBarButton) {
@@ -512,7 +512,7 @@ final class App: NSObject, NSApplicationDelegate {
         let ready = check?.isAvailable == true
         func flag(_ value:Bool) -> String { value ? "○" : "×" }
         let lines: [String] = registration + ["ブラウザ  " + browserReport, "入力先  " + focusReport, "貼付  " + pasteReport, "受信  " + lastKey, "録音  " + lastStart, "長押し  " + flag(holdMode), "アクセシビリティ  " + flag(AXIsProcessTrusted()), "状態  " + state, "マイク許可  " + flag(mic), "音声認識許可  " + flag(speech), "日本語の端末内認識  " + flag(local), "認識サービス利用可  " + flag(ready), "直近の結果  " + detail, "音声入力  " + copyReport]
-        message("Quorra 0.7.2 診断", lines.joined(separator:"\n"))
+        message("Quorra 0.8.0 診断", lines.joined(separator:"\n"))
     }
     func microphone(_ completion:@escaping () -> Void) {
         stop()
@@ -597,6 +597,7 @@ final class App: NSObject, NSApplicationDelegate {
         stop(keepWatch:holding); recording = capture; text = ""
         if capture {
             captureFocus()
+            markParts = []
             recent = ""
             updates = 0
             usedPartial = true
@@ -609,6 +610,8 @@ final class App: NSObject, NSApplicationDelegate {
         guard r.isAvailable else { fail("認識サービスが利用できません","他の音声入力を停止して再度お試しください。"); return }
         detail = "認識開始"
         let req = SFSpeechAudioBufferRecognitionRequest(); req.requiresOnDeviceRecognition = true; req.shouldReportPartialResults = true; request = req
+        req.addsPunctuation = capture && prefs.bool(forKey:"punctuate")
+        if capture && prefs.bool(forKey:"spokenMarks") { req.contextualStrings = DictationMarks.hints }
         let node = engine.inputNode; let format = node.outputFormat(forBus: 0)
         guard format.sampleRate > 0 && format.channelCount > 0 else { fail("入力デバイスが利用できません","サウンドの入力設定を確認してください。"); return }
         node.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in req.append(buffer) }; tap = true
@@ -619,6 +622,12 @@ final class App: NSObject, NSApplicationDelegate {
                 let value = result.bestTranscription.formattedString.trimmingCharacters(in:.whitespacesAndNewlines)
                 if self.recording {
                     self.updates += 1
+                    if !value.isEmpty {
+                        self.markParts = []
+                        if result.isFinal && self.prefs.bool(forKey:"spokenMarks") && result.bestTranscription.formattedString == value {
+                            self.markParts = result.bestTranscription.segments.map { DictationMarks.Part(range:$0.substringRange,start:$0.timestamp,duration:$0.duration) }
+                        }
+                    }
                     if result.isFinal && !value.isEmpty { self.usedPartial = false }
                     if !value.isEmpty && value != self.text { self.text = value; self.status.button?.toolTip = "録音中  " + String(value.count) + "字"; if self.holdWatch == nil && self.pause > 0 && !self.finalizing { self.schedule(Double(self.pause)) } }
                     if result.isFinal { self.complete(); return }
@@ -667,6 +676,7 @@ final class App: NSObject, NSApplicationDelegate {
             self.complete()
         }
     }
+    var markParts:[DictationMarks.Part] = []
     var recent = ""
     var updates = 0
     var usedPartial = false
@@ -717,7 +727,8 @@ final class App: NSObject, NSApplicationDelegate {
 
     func complete() {
         guard recording else { return }
-        let value = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        let value = DictationMarks.render(text,parts:markParts,commands:prefs.bool(forKey:"spokenMarks"),period:prefs.bool(forKey:"endPeriod"))
+        markParts = []
         stop()
         recording = false
         text = ""
@@ -903,11 +914,25 @@ final class App: NSObject, NSApplicationDelegate {
             }
         }
         box.addSubview(choices)
-        let note = NSTextField(wrappingLabelWithString:"解放対象はアプリ内の認識オブジェクトです。自動貼り付けにはアクセシビリティの許可が必要です。")
+        func check(_ title:String,_ x:CGFloat,_ width:CGFloat,_ tip:String) -> NSButton {
+            let b = NSButton(checkboxWithTitle:title,target:nil,action:nil)
+            b.frame = NSRect(x:x,y:26,width:width,height:24)
+            b.toolTip = tip
+            box.addSubview(b)
+            return b
+        }
+        let auto = check("句読点の自動挿入",0,163,"Appleの端末内認識に句読点の追加を依頼します。")
+        let marks = check("音声で記号入力",165,150,"てん・まる・改行・はてな・びっくりマーク")
+        let period = check("文末に句点を追加",319,156,"句読点のない文末に「。」を補います。")
+        let note = NSTextField(labelWithString:"「てん」「まる」「改行」は前後に間を置くか「記号まる」のように発声")
+        note.font = NSFont.systemFont(ofSize:11)
         note.textColor = .secondaryLabelColor
-        note.frame = NSRect(x:0,y:0,width:474,height:46)
+        note.frame = NSRect(x:0,y:0,width:474,height:22)
         box.addSubview(note)
         func fill(_ defaults:Bool) {
+            auto.state = defaults || prefs.bool(forKey:"punctuate") ? .on : .off
+            marks.state = defaults || prefs.bool(forKey:"spokenMarks") ? .on : .off
+            period.state = !defaults && prefs.bool(forKey:"endPeriod") ? .on : .off
             press.selectItem(at:(defaults || holdMode) ? 1 : 0)
             duration.integerValue = defaults ? 30 : limit
             timeout.integerValue = defaults ? 45 : previewSeconds
@@ -939,6 +964,9 @@ final class App: NSObject, NSApplicationDelegate {
                 alert.informativeText = "時間は範囲内の整数で指定し、ウェイクワードを入力してください。"
                 continue
             }
+            prefs.set(auto.state == .on,forKey:"punctuate")
+            prefs.set(marks.state == .on,forKey:"spokenMarks")
+            prefs.set(period.state == .on,forKey:"endPeriod")
             let i = flow.indexOfSelectedItem
             prefs.set(i < 2,forKey:"review")
             prefs.set(i == 0 || i == 2,forKey:"autoPaste")

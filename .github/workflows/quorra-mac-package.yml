@@ -16,6 +16,6 @@ jobs:
       - run: bash macos/package.sh
       - uses: actions/upload-artifact@v6
         with:
-          name: Quorra-Mac-0.7.2
-          path: macos/dist/Quorra-Mac-0.7.2.pkg
+          name: Quorra-Mac-0.8.0
+          path: macos/dist/Quorra-Mac-0.8.0.pkg
           if-no-files-found: error
